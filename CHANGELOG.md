@@ -8,6 +8,20 @@ Format reference: `Changelog.md` in the Clash Mini repository (newest first, `##
 
 ---
 
+## v1.1.5 (2026-12-12)
+
+### Reliability, Security & Installer Fixes
+- **Core Sidecar Log Thread Lifecycle & Pipe Cleanup**: Replaced detached/leaked `new std::thread` + dangling `native_handle()` tracking in `CoreManager` with `std::vector<std::thread>` ownership, per-run stop flags, `CancelSynchronousIo` wakeup before `join()` in `stop_sidecar_locked()`/`~CoreManager()`, and proper `CreatePipe` partial-failure cleanup.
+- **System Proxy Cleanup & Dead Code Removal**: Removed unused `SysProxySnapshot`/backup dead code in `sysproxy.{h,cpp}`, added pre-exit cleanup (`SysproxyGuard::stop()`/`Sysopt::reset_sysproxy()`/`CoreManager::stop()`/`Logger::flush()`) before `std::exit(0)` after launching the client update installer, and documented hard-kill proxy recovery steps in `docs/KNOWN_LIMITATIONS.md`.
+- **NSIS Installer Hygiene**: Removed the global `netsh int tcp res` invocation from `installer/clashwin.nsi` and replaced the hardcoded `C:\ProgramData\...\Startup` path with `SetShellVarContext all` + `$SMSTARTUP`.
+- **Updater & SSRF Hardening**: Scoped `set_verify_pubkey_for_test` and test pubkey overrides strictly under `#ifdef CLASHWIN_TESTING` (excluded from production `clash-win.exe`), tightened `ClientUpdater::parse_manifest` to strict Windows x64 platform matching without cross-OS fallback, and aligned `ssrf.cpp` reserved ranges (`0.0.0.0/8`, `100.64.0.0/10`, `224.0.0.0/4`, `240.0.0.0/4`, `ff00::/8`, `fec0::/10`) while preserving TUN Fake-IP (`198.18.0.0/16` and `2001:2::/64`) pass-through.
+- **Process Launch Hardening**: Switched `coexist.cpp` elevated `powershell.exe` helper invocation to full `System32` path, mutable command buffer, and `-EncodedCommand`.
+
+### Gatekeeping, Testing & Documentation
+- **UTF-8 & Git-Ref Pinned UI Source Gate**: Fixed PowerShell 5.1 `Get-Content` `-Encoding UTF8` omissions in `scripts/ui_src_gate.ps1` (resolving all false-positive violations), added `-MiniRef v3.6.2` git-tree verification (`git show`), added explicit `NO_MINIROOT` reporting plus `-Strict` failure unless `-AllowMissingMiniRoot` is explicitly passed in CI, added CI fallback URL for `SIDECAR_ARCHIVE_URL`, and added CMake configure-time sidecar presence checks in `cmake/copy_resources.cmake`.
+- **Explicit Test Skip Accounting & Live Sidecar Tests**: Added `UT_SKIP`/`UT_SKIP_IF` and default `TZ=UTC-8` initialization in `tests/test_util.h`/`tests/test_main.cpp`/`scripts/run_tests.ps1`, and updated stale `mini-mihomo.exe` paths in `tests/test_core_live.cpp` and `tests/test_core_validate.cpp` to `win-mihomo.exe`.
+- **Documentation Sync**: Updated disk requirement (`~80 MB`), current script references (`scripts/run_tests.ps1`), anchored `v3.6.2` commit (`2df0c95c`) in `移植基本准则.md`, and clean-VM manual verification items in `docs/KNOWN_LIMITATIONS.md`.
+
 ## v1.1.4 (2026-11-22)
 
 ### Upstream v3.6.0 ~ v3.6.2 Sync (`BUG-413` ~ `BUG-417`)

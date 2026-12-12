@@ -15,7 +15,8 @@
 [CmdletBinding()]
 param(
   [string]$Version = '',
-  [switch]$SkipSidecar
+  [switch]$SkipSidecar,
+  [switch]$AllowMissingMiniRoot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -267,7 +268,13 @@ if ($SkipSidecar) {
 # ---------- GATE 6: UI 源码归属严格门禁 ----------
 Write-Host "`n[GATE 6] UI 源码归属严格门禁 (-Strict)" -ForegroundColor Yellow
 $uiGate = Join-Path $RepoRoot 'scripts\ui_src_gate.ps1'
-& $uiGate -Strict | Out-Null
+$allowMissing = $AllowMissingMiniRoot -or ($env:GITHUB_ACTIONS -eq 'true')
+if ($allowMissing) {
+  Write-Host '  [INFO] 检测到 CI/显式允许参数，向 ui_src_gate 传入 -AllowMissingMiniRoot（跳过 G4-c 出处解析）' -ForegroundColor DarkGray
+  & $uiGate -Strict -AllowMissingMiniRoot | Out-Null
+} else {
+  & $uiGate -Strict | Out-Null
+}
 $uiCode = $LASTEXITCODE
 Check 'ui_src_gate.ps1 -Strict 退出码 0' ($uiCode -eq 0) "exit=$uiCode"
 

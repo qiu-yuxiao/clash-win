@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -331,6 +332,7 @@ class CoreManager {
 
  private:
   Result<void> stop_sidecar_locked();
+  void join_log_threads_locked();
   // 调用方须已持有 lifecycle_（start_auto 内部先决策再分派）
   Result<void> start_sidecar_locked(const std::wstring& config_file,
                                     const std::wstring& ipc_pipe);
@@ -352,10 +354,9 @@ class CoreManager {
   std::function<mihomo::MihomoClient*()> api_client_provider_;
   void* child_ = nullptr;          // HANDLE（避免头文件引入 windows.h）
   uint32_t pid_ = 0;
-  void* stdout_read_ = nullptr;    // 管道读端 HANDLE
-  void* stderr_read_ = nullptr;
-  std::atomic<bool> log_run_{false};
-  std::vector<void*> log_threads_; // HANDLE 列表（避免 <thread> 泄漏到头文件）
+  std::mutex log_threads_mu_;
+  std::shared_ptr<std::atomic<bool>> log_run_;
+  std::vector<std::thread> log_threads_;
   Notifier notifier_;
 };
 

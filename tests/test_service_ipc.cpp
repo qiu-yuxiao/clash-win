@@ -152,8 +152,7 @@ UT_TEST(service_ipc_real_pipe_probe) {
   // 本用例仅作环境探测，协议正确性由上方 mock 用例强约束，绝不因主机环境导致 suite 失败。
   const std::wstring full = L"\\\\.\\pipe\\" + std::wstring(ServiceIpc::kDefaultPipeName);
   if (!ServiceIpc::is_pipe_present(ServiceIpc::kDefaultPipeName)) {
-    std::printf("  SKIP: \\\\.\\pipe\\clash-verge-service not present (service not installed)\n");
-    return;
+    UT_SKIP("\\\\.\\pipe\\clash-verge-service not present (service not installed)");
   }
   std::printf("  HIT: real \\\\.\\pipe\\clash-verge-service found\n");
 
@@ -164,20 +163,17 @@ UT_TEST(service_ipc_real_pipe_probe) {
   ServiceIpc ipc(cfg);
   auto conn = ipc.connect(full);
   if (!conn.is_ok()) {
-    std::printf("  SKIP: live pipe connect failed: %s\n", conn.error().message.c_str());
-    return;
+    UT_SKIP("live pipe connect failed");
   }
 
   auto v = ipc.get_version();
   if (!v.is_ok()) {
-    std::printf("  SKIP: live pipe /version not ready: %s\n", v.error().message.c_str());
-    return;
+    UT_SKIP("live pipe /version not ready");
   }
   std::printf("  real /version -> %s\n", v.value().dump().c_str());
 
   auto m = ipc.magic_probe();
   if (!m.is_ok() || m.value() != "Tunglies!") {
-    std::printf("  SKIP: live pipe magic probe mismatch (foreign service)\n");
-    return;
+    UT_SKIP("live pipe magic probe mismatch (foreign service)");
   }
 }

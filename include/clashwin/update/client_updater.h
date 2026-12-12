@@ -97,8 +97,8 @@ class ClientUpdater {
 
 // minisign 验签（B-D44 收敛，1:1 对齐 tauri-plugin-updater 2.10.1）：
 // 公钥取 config::kUpdatePubkeyFileB64（Mini tauri.conf.json:32）；
-// pubkey_file_b64_override 仅供测试注入（nullptr = 用 config 公钥）。
-// 语义见 src/update/client_updater.cpp verify_with_pubkey 注释。
+// 生产二进制（未定义 CLASHWIN_TESTING）彻底剔除测试公钥覆盖接口。
+#ifdef CLASHWIN_TESTING
 bool verify_installer_signature(const std::vector<uint8_t>& file_bytes,
                                 const std::string& signature_b64,
                                 std::string* err,
@@ -106,5 +106,10 @@ bool verify_installer_signature(const std::vector<uint8_t>& file_bytes,
 
 // 测试注入：替换验签公钥（nullptr/空 = 恢复 config 公钥）
 void set_verify_pubkey_for_test(const char* pubkey_file_b64);
+#else
+bool verify_installer_signature(const std::vector<uint8_t>& file_bytes,
+                                const std::string& signature_b64,
+                                std::string* err);
+#endif
 
 }  // namespace clashwin::update

@@ -138,11 +138,13 @@ if ($summaryText) { Write-Host $summaryText }
 Write-Host ("EXIT=$code  LOG=$LogPath") -ForegroundColor Cyan
 
 $failedCases = -1
+$skippedCases = 0
 $failedAsserts = -1
-if ($summaryText -match '(\d+)\s+cases,\s+(\d+)\s+failed,\s+(\d+)\s+assertion\s+failures') {
+if ($summaryText -match '(\d+)\s+cases,\s+(\d+)\s+failed,(?:\s+(\d+)\s+skipped,)?\s+(\d+)\s+assertion\s+failures') {
   $totalCases    = [int]$Matches[1]
   $failedCases   = [int]$Matches[2]
-  $failedAsserts = [int]$Matches[3]
+  $skippedCases  = if ($Matches[3]) { [int]$Matches[3] } else { 0 }
+  $failedAsserts = [int]$Matches[4]
 }
 
 if ($code -ne 0 -or $failedCases -ne 0 -or $failedAsserts -ne 0) {
@@ -157,5 +159,5 @@ if ($code -ne 0 -or $failedCases -ne 0 -or $failedAsserts -ne 0) {
   exit $code
 }
 
-Write-Host ("[PASS] {0} cases, 0 failed, 0 assertion failures" -f $totalCases) -ForegroundColor Green
+Write-Host ("[PASS] {0} cases, 0 failed, {1} skipped (SKIPPED={1}), 0 assertion failures" -f $totalCases, $skippedCases) -ForegroundColor Green
 exit 0

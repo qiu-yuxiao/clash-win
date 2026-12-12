@@ -243,9 +243,7 @@ void report(const char* name, const Result<T>& r) {
 // ---------- a+b+c：管道就绪 → REST 抽测 + Bearer 鉴权 ----------
 UT_TEST(live_mihomo_rest) {
   if (!LiveCore::get().ensure()) {
-    std::printf("  SKIP: test core failed to start (check build/bin/Release/sidecar "
-                "and port 20801); see [core] log lines above\n");
-    return;
+    UT_SKIP("test core failed to start on pipe/port 20801");
   }
 
   MihomoClient client(kTestPipe, kTestSecret);
@@ -369,9 +367,7 @@ bool validate_log(const std::string& s) {
 
 UT_TEST(live_mihomo_ws) {
   if (!LiveCore::get().ensure()) {
-    std::printf("  SKIP: test core failed to start (check build/bin/Release/sidecar "
-                "and port 20801); see [core] log lines above\n");
-    return;
+    UT_SKIP("test core failed to start on pipe/port 20801");
   }
 
   WsManager ws;
@@ -444,9 +440,7 @@ UT_TEST(live_mihomo_ws) {
 // ---------- 引用计数共享 + 退订关闭 + 重订自动重连 ----------
 UT_TEST(live_mihomo_shared_ws) {
   if (!LiveCore::get().ensure()) {
-    std::printf("  SKIP: test core failed to start (check build/bin/Release/sidecar "
-                "and port 20801); see [core] log lines above\n");
-    return;
+    UT_SKIP("test core failed to start on pipe/port 20801");
   }
 
   WsManager ws;

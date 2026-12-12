@@ -54,8 +54,7 @@ UT_TEST(env_defaults) {
 UT_TEST(env_override_from_process) {
   // ← std::env::var("GOMEMLIMIT").unwrap_or(...)：进程环境优先于默认
   if (_putenv("GOMEMLIMIT=512MiB") != 0) {
-    std::printf("  SKIP: _putenv unavailable\n");
-    return;
+    UT_SKIP("_putenv unavailable");
   }
   SidecarLaunch s = make_sidecar_launch(L"C:\\core.exe", L"C:\\home", L"C:\\home\\c.yaml", L"p");
   UT_CHECK_EQ(s.go_memlimit, std::string("512MiB"));

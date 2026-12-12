@@ -232,7 +232,7 @@ UT_TEST(t06_net_http_get_roundtrip) {
                         {"profile-web-page-url", "https://home.example.com"}},
                        "proxies: []\n")})) {
     std::printf("  SKIP: mock tcp server unavailable in sandboxed env\n");
-    return;
+    UT_SKIP("mock tcp server unavailable in sandboxed env");
   }
   HttpOptions opts;  // ProxyType::None 直连
   auto r = http_get("http://127.0.0.1:" + std::to_string(srv.port) + "/sub",
@@ -260,7 +260,7 @@ UT_TEST(t06_net_http_redirect_follow) {
           resp(200, "OK", {}, "final-body"),
       })) {
     std::printf("  SKIP: mock tcp server unavailable in sandboxed env\n");
-    return;
+    UT_SKIP("mock tcp server unavailable in sandboxed env");
   }
   std::string base = "http://127.0.0.1:" + std::to_string(srv.port);
   HttpOptions opts;
@@ -281,7 +281,7 @@ UT_TEST(t06_net_http_redirect_cap) {
           resp(302, "Found", {{"Location", "/loop"}}, ""),
       })) {
     std::printf("  SKIP: mock tcp server unavailable in sandboxed env\n");
-    return;
+    UT_SKIP("mock tcp server unavailable in sandboxed env");
   }
   std::string base = "http://127.0.0.1:" + std::to_string(srv.port);
   HttpOptions opts;
@@ -297,7 +297,7 @@ UT_TEST(t06_net_http_response_size_cap) {
   MockHttp srv;
   if (!srv.start({resp(200, "OK", {}, "0123456789ABCDEF")})) {
     std::printf("  SKIP: mock tcp server unavailable in sandboxed env\n");
-    return;
+    UT_SKIP("mock tcp server unavailable in sandboxed env");
   }
   std::string url = "http://127.0.0.1:" + std::to_string(srv.port) + "/big";
   HttpOptions opts;
@@ -315,7 +315,7 @@ UT_TEST(t06_net_http_post) {
   MockHttp srv;
   if (!srv.start({resp(200, "OK", {}, "posted")})) {
     std::printf("  SKIP: mock tcp server unavailable in sandboxed env\n");
-    return;
+    UT_SKIP("mock tcp server unavailable in sandboxed env");
   }
   std::string url = "http://127.0.0.1:" + std::to_string(srv.port) + "/api";
   HttpOptions opts;
@@ -340,7 +340,7 @@ UT_TEST(t06_net_http_localhost_proxy_mode) {
   MockHttp proxy;
   if (!proxy.start({resp(200, "OK", {}, "via-proxy")})) {
     std::printf("  SKIP: mock tcp server unavailable in sandboxed env\n");
-    return;
+    UT_SKIP("mock tcp server unavailable in sandboxed env");
   }
   HttpOptions opts;
   opts.proxy_type = ProxyType::Localhost;
@@ -361,7 +361,7 @@ UT_TEST(t06_net_http_user_agent_default_and_custom) {
   MockHttp srv;
   if (!srv.start({resp(200, "OK", {}, "a"), resp(200, "OK", {}, "b")})) {
     std::printf("  SKIP: mock tcp server unavailable in sandboxed env\n");
-    return;
+    UT_SKIP("mock tcp server unavailable in sandboxed env");
   }
   std::string url = "http://127.0.0.1:" + std::to_string(srv.port) + "/";
   HttpOptions opts;
@@ -559,8 +559,7 @@ UT_TEST(t06_net_http_real_network) {
   opts.timeout_seconds = 8;
   auto r = http_get("http://example.com/", opts);
   if (!r.is_ok()) {
-    std::printf("  SKIP: no internet access in sandboxed env\n");
-    return;
+    UT_SKIP("no internet access in sandboxed env");
   }
   UT_CHECK(r.value().is_success());
   UT_CHECK(!r.value().body.empty());

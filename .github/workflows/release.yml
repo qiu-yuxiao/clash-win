@@ -159,12 +159,14 @@ jobs:
           SIDECAR_ARCHIVE_URL: ${{ vars.SIDECAR_ARCHIVE_URL }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ([string]::IsNullOrWhiteSpace($env:SIDECAR_ARCHIVE_URL)) {
-            throw "未配置仓库变量 SIDECAR_ARCHIVE_URL，无法还原 sidecar 5 个上游二进制。"
+          $archiveUrl = $env:SIDECAR_ARCHIVE_URL
+          if ([string]::IsNullOrWhiteSpace($archiveUrl)) {
+            $archiveUrl = "https://github.com/$($env:REPO)/releases/download/sidecar/clashwin-sidecar.zip"
+            Write-Host "未配置变量 SIDECAR_ARCHIVE_URL，自动回退固定 Release 资产: $archiveUrl" -ForegroundColor Yellow
           }
           New-Item -ItemType Directory -Force -Path sidecar | Out-Null
           $archive = Join-Path $env:RUNNER_TEMP 'clashwin-sidecar.zip'
-          Invoke-WebRequest -Uri $env:SIDECAR_ARCHIVE_URL -OutFile $archive -UseBasicParsing
+          Invoke-WebRequest -Uri $archiveUrl -OutFile $archive -UseBasicParsing
           Expand-Archive -LiteralPath $archive -DestinationPath sidecar -Force
           Get-ChildItem sidecar -Filter *.exe | ForEach-Object {
             "restored: $($_.Name)  $($_.Length) bytes"
@@ -193,7 +195,7 @@ jobs:
       - name: Run release preflight gates (GATE 1~7)
         shell: pwsh
         run: |
-          & .\scripts\release_preflight.ps1 -Version $env:VERSION
+          & .\scripts\release_preflight.ps1 -Version $env:VERSION -AllowMissingMiniRoot
           if ($LASTEXITCODE -ne 0) { throw "release_preflight 未通过，阻止发布" }
 
       - name: Configure (CMake / VS2026 x64)

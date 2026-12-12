@@ -2,7 +2,9 @@
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\ui_src_gate.ps1 [src根目录]
 #   -VerifySources      额外输出出处引用解析明细（RESOLVED 实文 / SHORTHAND）
 #   -Strict             把四类存量弱项一并计入违规（供冻结后 / CI 启用）
-#   -MiniRoot <path>    指定 Clash Mini 工作区（缺省为 ..\..\ClashVerge）
+#   -MiniRoot <path>       指定 Clash Mini 工作区（缺省为 ..\..\ClashVerge）
+#   -MiniRef <ref>         指定 Clash Mini 只读 Git 提交/标签（缺省 v3.6.2；空串则直读磁盘工作区）
+#   -AllowMissingMiniRoot  允许缺失 MiniRoot 时显式跳过 G4-c 出处核验（仅 CI 无参照库场景使用）
 #   构建前运行；有违规输出清单并 exit 1（可接 CI/预构建步骤）。
 # 规则（沿用）：src/ui/** 代码行含 数值/颜色字面量 且（本行 / 上 4-8 行 / 所属块起始
 #   `src:`（源码出处，规范）/ `←`（历史移植标记）/ `豁免:`（仅限 Mini 无对应物））
@@ -29,7 +31,9 @@ param(
   [string]$Root      = "$PSScriptRoot\..\src\ui",
   [switch]$VerifySources,
   [switch]$Strict,
-  [string]$MiniRoot  = "$PSScriptRoot\..\..\ClashVerge"
+  [string]$MiniRoot  = "$PSScriptRoot\..\..\ClashVerge",
+  [string]$MiniRef   = 'v3.6.2',
+  [switch]$AllowMissingMiniRoot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,7 +90,59 @@ try {
   $miniRootResolved = $null
 }
 $fileNameIndex = @{}
-if ($miniRootResolved) {
+$miniRefResolved = $null
+$gitAllPaths = @{}
+$gitFileIndex = @{}
+
+function Read-GitLines([string]$repo, [string]$ref, [string]$relPath) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = 'git'
+  $psi.Arguments = "-C `"$repo`" show `"${ref}:$relPath`""
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $txt = $proc.StandardOutput.ReadToEnd()
+  $proc.WaitForExit()
+  if ($proc.ExitCode -ne 0 -or $null -eq $txt -or $txt.Length -eq 0) { return @() }
+  $arr = $txt -split "`r?`n"
+  if ($arr.Count -gt 0 -and $arr[$arr.Count - 1] -eq '' -and ($txt.EndsWith("`n") -or $txt.EndsWith("`r"))) {
+    if ($arr.Count -eq 1) { return @('') }
+    return @($arr[0..($arr.Count - 2)])
+  }
+  return @($arr)
+}
+
+if ($miniRootResolved -and $MiniRef) {
+  $null = & git -C $miniRootResolved rev-parse --verify "$MiniRef^{commit}" 2>$null
+  if ($LASTEXITCODE -eq 0) {
+    $miniRefResolved = $MiniRef
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'git'
+    $psi.Arguments = "-C `"$miniRootResolved`" ls-tree -r --name-only `"$miniRefResolved`""
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $treeTxt = $proc.StandardOutput.ReadToEnd()
+    $proc.WaitForExit()
+    if ($proc.ExitCode -eq 0 -and $treeTxt) {
+      foreach ($rawRel in ($treeTxt -split "`r?`n")) {
+        $rel = $rawRel.Trim()
+        if (-not $rel) { continue }
+        $gitAllPaths[$rel] = $true
+        if ($rel.StartsWith('src/', [StringComparison]::OrdinalIgnoreCase)) {
+          $bName = [System.IO.Path]::GetFileName($rel)
+          if (-not $gitFileIndex.ContainsKey($bName)) { $gitFileIndex[$bName] = $rel }
+        }
+      }
+    }
+  }
+}
+
+if ($miniRootResolved -and -not $miniRefResolved) {
   # 只索引 src：node_modules/@mui 多为 pnpm 符号链接，PS5.1 -Recurse 不跟随
   # （实测返回 0 文件），且带完整路径的 node_modules/... 引用走 Test-Path 直查即可。
   $indexRoots = @((Join-Path $miniRootResolved 'src'))
@@ -103,8 +159,31 @@ Get-ChildItem -Path $srcRoot -Recurse -File -Include *.cpp,*.h -ErrorAction Sile
 $lineCache = @{}
 function Test-SourceRef([string]$tok, [int]$ln, [int]$end) {
   if (-not $miniRootResolved) { return 'NO_MINIROOT|' }
+  $tokForward = ($tok -replace '\\', '/').TrimStart('./')
   $norm = $tok -replace '/', '\'
   $base = Split-Path -Leaf $norm
+
+  # 非 node_modules 引用优先按锚定 Git Ref（如 v3.6.2）校验，防止参照库工作区演进导致行号漂移
+  if ($miniRefResolved -and ($tokForward -notlike 'node_modules/*')) {
+    $gitRel = $null
+    foreach ($candRel in @($tokForward, "src/$tokForward")) {
+      if ($gitAllPaths.ContainsKey($candRel)) { $gitRel = $candRel; break }
+    }
+    if (-not $gitRel -and $gitFileIndex.ContainsKey($base)) {
+      $gitRel = $gitFileIndex[$base]
+    }
+    if ($gitRel) {
+      if ($ln -le 0) { return 'RESOLVED_NOLINE|' }
+      $cacheKey = "git:$miniRefResolved`:$gitRel"
+      if (-not $lineCache.ContainsKey($cacheKey)) {
+        $lineCache[$cacheKey] = @(Read-GitLines $miniRootResolved $miniRefResolved $gitRel)
+      }
+      $arr = $lineCache[$cacheKey]
+      if ($end -gt $arr.Count) { return ('UNRESOLVED_LINE|max={0}' -f $arr.Count) }
+      return ('RESOLVED|L{0}: {1}' -f $ln, $arr[$ln - 1].Trim())
+    }
+  }
+
   # 多级回退：MiniRoot/<path> → MiniRoot/src/<path>（历史标注惯例）→ src 内纯文件名索引
   $cands = @()
   $cands += (Join-Path $miniRootResolved $norm)
@@ -119,7 +198,7 @@ function Test-SourceRef([string]$tok, [int]$ln, [int]$end) {
     return 'UNRESOLVED_FILE|'
   }
   if ($ln -le 0) { return 'RESOLVED_NOLINE|' }
-  if (-not $lineCache.ContainsKey($full)) { $lineCache[$full] = @(Get-Content -LiteralPath $full -ErrorAction SilentlyContinue) }
+  if (-not $lineCache.ContainsKey($full)) { $lineCache[$full] = @(Get-Content -LiteralPath $full -Encoding UTF8 -ErrorAction SilentlyContinue) }
   $arr = $lineCache[$full]
   if ($end -gt $arr.Count) { return ('UNRESOLVED_LINE|max={0}' -f $arr.Count) }
   return ('RESOLVED|L{0}: {1}' -f $ln, $arr[$ln - 1].Trim())
@@ -145,7 +224,7 @@ Get-ChildItem -Path $srcRoot -Recurse -File -Include *.cpp,*.h | ForEach-Object 
   $file = if ($full.StartsWith($repoLike, [StringComparison]::OrdinalIgnoreCase)) {
             $full.Substring($repoLike.Length + 1)
           } else { $_.Name }
-  $lines = Get-Content -LiteralPath $full
+  $lines = Get-Content -LiteralPath $full -Encoding UTF8
   $ctx = @('', '', '', '', '', '', '', '')
   $block_src = $false                                   # 改前单布尔（主判定保留）
   $depth = 0                                            # G4-a 深度栈
@@ -267,6 +346,7 @@ $unresolvedLine = @($refReports | Where-Object { $_.Status -eq 'UNRESOLVED_LINE'
 $resolved       = @($refReports | Where-Object { $_.Status -eq 'RESOLVED' })
 $resolvedNoLine = @($refReports | Where-Object { $_.Status -eq 'RESOLVED_NOLINE' })
 $nonMiniRef     = @($refReports | Where-Object { $_.Status -eq 'NON_MINI_REF' })
+$noMiniRoot     = @($refReports | Where-Object { $_.Status -eq 'NO_MINIROOT' })
 $unresolvedAll  = @($unresolvedFile + $unresolvedLine)
 
 # N1：伪造出处（文件不存在 / 行号越界）——默认列入清单披露，-Strict 下阻断
@@ -281,6 +361,9 @@ if ($Strict) {
   foreach ($it in $bannedUncaught) { $violations += ('{0}  [STRICT]' -f $it) }
   foreach ($it in $exemptWeak)     { $violations += ('{0}  [STRICT]' -f $it) }
   foreach ($r  in $unresolvedAll)  { $violations += ('{0}: {1}  [STRICT G4-c {2}]' -f $r.Where, $r.Token, $r.Status) }
+  if (-not $miniRootResolved -and -not $AllowMissingMiniRoot) {
+    $violations += ('UI_SRC_GATE: MiniRoot 未找到（{0}），-Strict 模式下禁止静默跳过 G4-c（CI 请显式传 -AllowMissingMiniRoot）' -f $MiniRoot)
+  }
 }
 if ($violations.Count -gt 0) {
   Write-Host ("UI_SRC_GATE: {0} 处违规{1}" -f $violations.Count, $(if ($Strict) { '（含 -Strict 弱项）' } else { '' }))
@@ -292,8 +375,16 @@ Write-Host 'UI_SRC_GATE: PASS（src/ui 全部数值/颜色字面量均有 src:/�
 $mode = if ($Strict) { 'STRICT' } else { 'DEFAULT' }
 Write-Host ('UI_SRC_GATE/G4: MODE={0} NUMERIC={1} WEAK_SRC_CONTAGION={2} BANNED_ANY={3} BANNED_UNCAUGHT={4} EXEMPT_WEAK={5} EXEMPT_NO_SRC={6} EXEMPT_BARE={7}' -f `
   $mode, $numeric, $weakSrc.Count, $bannedAny, $bannedUncaught.Count, $exemptWeak.Count, $exemptNoSrc, $exemptBare.Count)
-Write-Host ('UI_SRC_GATE/G4: REFS RESOLVED={0} RESOLVED_NOLINE={1} UNRESOLVED_FILE={2} UNRESOLVED_LINE={3} NON_MINI_REF={4} SHORTHAND={5} MiniRoot={6}' -f `
-  $resolved.Count, $resolvedNoLine.Count, $unresolvedFile.Count, $unresolvedLine.Count, $nonMiniRef.Count, $shorthand.Count, $(if ($miniRootResolved) { $miniRootResolved } else { '<未找到>' }))
+$miniInfo = if ($miniRootResolved) {
+  if ($miniRefResolved) { "$miniRootResolved (ref=$miniRefResolved)" } else { $miniRootResolved }
+} else {
+  '<未找到>'
+}
+Write-Host ('UI_SRC_GATE/G4: REFS RESOLVED={0} RESOLVED_NOLINE={1} UNRESOLVED_FILE={2} UNRESOLVED_LINE={3} NON_MINI_REF={4} NO_MINIROOT={5} SHORTHAND={6} MiniRoot={7}' -f `
+  $resolved.Count, $resolvedNoLine.Count, $unresolvedFile.Count, $unresolvedLine.Count, $nonMiniRef.Count, $noMiniRoot.Count, $shorthand.Count, $miniInfo)
+if ($noMiniRoot.Count -gt 0 -and $AllowMissingMiniRoot) {
+  Write-Host ('UI_SRC_GATE/G4: [SKIP] G4-c 出处解析已跳过（-AllowMissingMiniRoot，跳过引用={0}）' -f $noMiniRoot.Count)
+}
 Write-Host 'UI_SRC_GATE/G4: 默认硬拦截 = N2 禁词与数值同行且无标注 / N3 裸豁免；N1 伪造出处与存量弱项列清单，-Strict 下阻断'
 
 function Show-List([string]$title, [array]$items, [int]$take) {

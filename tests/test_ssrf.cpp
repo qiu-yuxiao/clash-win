@@ -115,7 +115,12 @@ UT_TEST(t06_ipv4_forbidden_table) {
   UT_CHECK(f(0xA9FE0101));        // 169.254.1.1 link-local
   UT_CHECK(!f(0x08080808));       // 8.8.8.8
   UT_CHECK(!f(0x01010101));       // 1.1.1.1
-  UT_CHECK(!f(0x64400001));       // 100.64.0.1（CGNAT 不在 Rust is_private 内）
+  UT_CHECK(f(0x00010203));        // 0.1.2.3 "this" network (0.0.0.0/8)
+  UT_CHECK(f(0x64400001));        // 100.64.0.1 CGNAT (100.64.0.0/10)
+  UT_CHECK(f(0x647FFFFE));        // 100.127.255.254 CGNAT 上界
+  UT_CHECK(f(0xE0000001));        // 224.0.0.1 组播 (224.0.0.0/4)
+  UT_CHECK(f(0xF0000001));        // 240.0.0.1 Class E 保留 (240.0.0.0/4)
+  UT_CHECK(!f(0xC612000A));       // 198.18.0.10 TUN Fake-IP（严禁屏蔽）
 }
 
 UT_TEST(t06_ipv6_forbidden_table) {
@@ -128,10 +133,13 @@ UT_TEST(t06_ipv6_forbidden_table) {
   UT_CHECK(mk(0));                // ::
   UT_CHECK(mk(0xfe80, 1));        // fe80::1 链路本地
   UT_CHECK(mk(0xfebf, 1));        // febf::1 仍在 fe80::/10
-  UT_CHECK(!mk(0xfec0, 1));       // fec0::1 site-local 不拦（Rust 同口径）
+  UT_CHECK(mk(0xfec0, 1));        // fec0::1 站点本地（对齐 ssrf.rs:40）
+  UT_CHECK(mk(0xff02, 1));        // ff02::1 组播（ff00::/8）
   UT_CHECK(mk(0xfc00, 1));        // fc00::/7 ULA
   UT_CHECK(mk(0xfd12, 1));        // fd12::/8 ULA
   UT_CHECK(!mk(0x2001, 1));       // 2001:: 全球单播
+  uint16_t fake6[8] = {0x2001, 2, 0, 0, 0, 0, 0, 1};
+  UT_CHECK(!ipv6_forbidden(fake6));  // 2001:2::1 TUN Fake-IP6（严禁屏蔽）
 }
 
 // ---------- validate_url_no_ssrf 全分支 ----------
@@ -232,10 +240,19 @@ UT_TEST(t_bug327_ssrf_blocks_internal_domains_and_mapped_ipv6) {
   UT_CHECK(rejects("http://[::ffff:10.0.0.1]/sub"));
   UT_CHECK(rejects("http://[::ffff:192.168.1.1]/sub"));
   UT_CHECK(rejects("http://[::ffff:169.254.169.254]/latest/meta-data/"));
+  UT_CHECK(rejects("http://100.64.0.1/sub"));
+  UT_CHECK(rejects("http://[::ffff:100.64.0.1]/sub"));
+  UT_CHECK(rejects("http://0.1.2.3/sub"));
+  UT_CHECK(rejects("http://224.0.0.1/sub"));
+  UT_CHECK(rejects("http://240.0.0.1/sub"));
+  UT_CHECK(rejects("http://[ff02::1]/sub"));
 
-  // 本地无法解析的公网域名必须放行，允许后续走本地 Clash 代理回退下载
+  // 本地无法解析的公网域名与 TUN Fake-IP（198.18.0.0/16 与 2001:2::/64）必须放行，
+  // 防止 TUN 开启后拦截正常订阅更新
   UT_CHECK(allows("https://sub.nonexistent-airport-domain-test.example/api/v1"));
   UT_CHECK(allows("https://1.1.1.1/sub"));
+  UT_CHECK(allows("https://198.18.0.10/sub"));
+  UT_CHECK(allows("https://[2001:2::1]/sub"));
 }
 
 // ---------- from_url SSRF 集成已由 test_uri_list 覆盖 ----------

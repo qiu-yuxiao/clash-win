@@ -35,16 +35,21 @@ Error ssrf_err(const char* msg) {
 bool ipv4_forbidden(uint32_t ip) {
   const uint8_t a = static_cast<uint8_t>(ip >> 24);
   const uint8_t b = static_cast<uint8_t>(ip >> 16);
+  // 0.0.0.0/8 ("this" network, 含 0.0.0.0)
+  if (a == 0) return true;
   // is_loopback: 127.0.0.0/8
   if (a == 127) return true;
-  // is_unspecified: 0.0.0.0
-  if (ip == 0) return true;
   // is_private: 10/8, 172.16/12, 192.168/16
   if (a == 10) return true;
   if (a == 172 && b >= 16 && b <= 31) return true;
   if (a == 192 && b == 168) return true;
+  // is_cgnat: 100.64.0.0/10
+  if (a == 100 && (b & 0xC0) == 64) return true;
   // is_link_local: 169.254/16
   if (a == 169 && b == 254) return true;
+  // 注意：严禁屏蔽 198.18.0.0/15，因 TUN 使用 fake-ip-range: 198.18.0.1/16（← ssrf.rs:11-12）
+  // is_multicast (224.0.0.0/4) + Class E 保留/广播 (240.0.0.0/4)
+  if ((a & 0xF0) == 224 || a >= 240) return true;
   return false;
 }
 
@@ -68,9 +73,14 @@ bool ipv6_forbidden(const uint16_t segs[8]) {
     if (segs[i] != 0) all_zero = false;
   }
   if (all_zero) return true;
+  // is_multicast: ff00::/8
+  if ((segs[0] & 0xff00) == 0xff00) return true;
   // 链路本地 fe80::/10：(seg0 & 0xffc0) == 0xfe80
   if ((segs[0] & 0xffc0) == 0xfe80) return true;
+  // 已废弃站点本地 fec0::/10：(seg0 & 0xffc0) == 0xfec0（← ssrf.rs:40）
+  if ((segs[0] & 0xffc0) == 0xfec0) return true;
   // 唯一本地 fc00::/7：(seg0 & 0xfe00) == 0xfc00
+  // 注意：严禁屏蔽 2001:2::/64（TUN fake-ip-range6，← ssrf.rs:39）
   if ((segs[0] & 0xfe00) == 0xfc00) return true;
   return false;
 }

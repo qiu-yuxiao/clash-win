@@ -17,8 +17,18 @@
 ## (d) Direct2D 毛玻璃背景模糊近似（`frosted-glass` 皮肤）
 Direct2D 1.0 无 Web 引擎 CSS `backdrop-filter: blur()` 原语，`frosted-glass` 皮肤采用多层半透明玻璃底色、高光双线边框与随滑块动态插值的柔光阴影进行原生近似呈现。
 
-## (e) 全新干净 Windows 机器边缘环境反馈
-日常开发与回归主要在装有开发工具链及与 Clash Mini 交替共存的 Windows x64 环境完成；对于从未安装过任何同类客户端的全新 Windows 10/11 环境，UAC 提权与 Windows 服务首次注册路径如遇异常欢迎通过 Issue 反馈实机表现。
+## (e) 全新干净 Windows 机器边缘环境反馈与实机验收清单
+日常开发与回归主要在装有开发工具链及与 Clash Mini 交替共存的 Windows x64 环境完成；自动化测试通过 `CLASHWIN_HOME_OVERRIDE` 与接口 mock 隔离系统注册表/真实服务操作。对于从未安装过任何同类客户端的全新 Windows 10/11 环境（如 Windows Sandbox/独立虚拟机），建议在发版后按以下清单完成实机人工核验，异常欢迎通过 Issue 反馈：
+1. 标准安装/覆盖升级/卸载后首次启动、重启恢复窗口尺寸与 13 语言切换渲染；
+2. 非 `C:` 盘路径安装（验证 `$SMSTARTUP` 与服务路径无硬编码盘符假设）；
+3. 真实系统代理/PAC/TUN UAC 提权服务装配与真实订阅/节点/规则连通性（含卸载后不断网及服务归还）；
+4. 6 套皮肤×亮暗模式与窄/宽窗/系统 DPI 缩放界面观感。
 
 ## (f) 少量低优先级瞬态界面缓存未单独落盘
 窗口几何尺寸/位置（`window_state.json`）及代理页过滤词/排序方式（`proxy_head_state.json`）均已实现跨重启持久化；代理列表滚动条像素偏移（`proxy-scroll-positions`）等低优先级瞬态尚未单独落盘。
+
+## (g) 进程被任务管理器或系统强杀后的系统代理残留恢复
+正常通过托盘退出或应用内更新退出时，Clash Win 会主动关闭 Windows 系统代理开关；若主进程在开启系统代理状态下被强杀（`127.0.0.1:10801` 失去监听），系统流量可能暂时无法出网。可通过以下任一方式立即恢复：
+- 重新启动 Clash Win 后从系统托盘右键退出（正常关闭系统代理）；
+- 或打开「Windows 设置 → 网络和 Internet → 代理」关闭「使用代理服务器」，或执行：
+  `Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -Name ProxyEnable -Value 0` 后重启浏览器。

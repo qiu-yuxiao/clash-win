@@ -54,15 +54,15 @@ struct LiveEnv {
     // 环境覆盖：全部落 %TEMP%（绝不写真实 %APPDATA%）
     _wputenv_s(L"CLASHWIN_HOME_OVERRIDE", home.c_str());
 
-    // 内核定位分支：<home>\cores\mini-mihomo.exe 优先（拷贝 sidecar 件）
+    // 内核定位分支：<home>\cores\win-mihomo.exe 优先（拷贝 sidecar 件）
     wchar_t self[MAX_PATH];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    std::wstring src = (fs::path(self).parent_path() / L"sidecar\\mini-mihomo.exe").wstring();
+    std::wstring src = (fs::path(self).parent_path() / L"sidecar\\win-mihomo.exe").wstring();
     if (!fs::exists(src)) {
       std::printf("  [live-core] sidecar not found: %ls\n", src.c_str());
       return false;
     }
-    fs::copy_file(src, home + L"\\cores\\mini-mihomo.exe", fs::copy_options::overwrite_existing, ec);
+    fs::copy_file(src, home + L"\\cores\\win-mihomo.exe", fs::copy_options::overwrite_existing, ec);
     if (ec) return false;
 
     // 最小配置：含 PROXY select 组（restore 语义联调）
@@ -257,9 +257,8 @@ UT_TEST(live_coremgr_spawn_diag) {
 UT_TEST(live_coremgr_sidecar_full) {
   LiveEnv& env = LiveEnv::get();
   if (!env.setup()) {
-    std::printf("  SKIP: live env setup unavailable (sandbox or missing sidecar)\n");
     env.teardown();
-    return;
+    UT_SKIP("live env setup unavailable (sandbox or missing sidecar)");
   }
 
   CoreManager mgr;
@@ -272,10 +271,8 @@ UT_TEST(live_coremgr_sidecar_full) {
   // ① start_sidecar：进程拉起 + 独立管道 + 日志落盘
   auto started = mgr.start_sidecar(env.config, kTestPipe);
   if (started.is_err()) {
-    std::printf("  SKIP: spawn blocked in sandbox (%s); run from a normal terminal\n",
-                started.error().message.c_str());
     env.teardown();
-    return;
+    UT_SKIP("spawn blocked in sandbox");
   }
   UT_CHECK(mgr.running_mode() == RunningMode::Sidecar);
   UT_CHECK(mgr.sidecar_pid() != 0);
@@ -306,10 +303,9 @@ UT_TEST(live_coremgr_sidecar_full) {
     Sleep(100);
   }
   if (!group_ready) {
-    std::printf("  SKIP: PROXY group members not ready within 15s "
-                "(pipe ready but provider load stalled)\n");
+    (void)mgr.stop();
     env.teardown();
-    return;
+    UT_SKIP("PROXY group members not ready within 15s");
   }
   UT_CHECK(group_ready);
 
@@ -350,8 +346,13 @@ UT_TEST(live_coremgr_sidecar_full) {
   UT_CHECK(!first_line.empty());
   std::printf("  [live-core] sidecar log head: %.60s\n", first_line.c_str());
 
-  // ⑧ 零残留
+  // ⑧ 零残留 + 反复启停日志消费线程回收回归验证（P2-10）
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  UT_CHECK(env.zero_residue());
+  UT_CHECK(mgr.start_sidecar(env.config, kTestPipe).is_ok());
+  UT_CHECK(wait_pipe(15000));
+  UT_CHECK(mgr.stop().is_ok());
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
   UT_CHECK(env.zero_residue());
   env.teardown();
   _wputenv_s(L"CLASHWIN_HOME_OVERRIDE", L"");

@@ -289,6 +289,7 @@ std::vector<int> parse_version_numbers(const std::string& ver_str) {
 
 }  // namespace
 
+#ifdef CLASHWIN_TESTING
 // 测试注入钩子：nullptr = 恢复 config 公钥（Mini tauri.conf.json:32）
 namespace {
 const char* g_pubkey_override = nullptr;
@@ -308,6 +309,14 @@ bool verify_installer_signature(const std::vector<uint8_t>& file_bytes,
                                             : config::kUpdatePubkeyFileB64);
   return verify_with_pubkey(file_bytes, signature_b64, pk, err);
 }
+#else
+bool verify_installer_signature(const std::vector<uint8_t>& file_bytes,
+                                const std::string& signature_b64,
+                                std::string* err) {
+  return verify_with_pubkey(file_bytes, signature_b64,
+                            config::kUpdatePubkeyFileB64, err);
+}
+#endif
 
 ClientUpdater::ClientUpdater()
     : downloader_(std::make_shared<DefaultAppUpdateDownloader>(
@@ -446,35 +455,50 @@ Result<AppUpdateInfo> ClientUpdater::parse_manifest(
       info.pub_date = j["pub_date"].get<std::string>();
     }
 
-    // Platforms lookup (Tauri updater schema)
+    // Platforms lookup (Tauri updater schema：严格 Windows x64 优先匹配，严禁回退其他 OS)
     if (j.contains("platforms") && j["platforms"].is_object()) {
       const auto& platforms = j["platforms"];
-      for (auto it = platforms.begin(); it != platforms.end(); ++it) {
-        std::string key = to_lower(it.key());
-        if (key.find("windows") != std::string::npos || key.find("x86_64") != std::string::npos) {
-          const auto& pobj = it.value();
-          if (pobj.contains("url") && pobj["url"].is_string()) {
-            info.download_url = pobj["url"].get<std::string>();
-          }
-          if (pobj.contains("signature") && pobj["signature"].is_string()) {
-            info.signature = pobj["signature"].get<std::string>();
-          }
-          if (pobj.contains("sha256") && pobj["sha256"].is_string()) {
-            info.sha256 = to_lower(pobj["sha256"].get<std::string>());
-          }
-          break;
-        }
-      }
-      // If no matching platform was chosen, fallback to first entry
-      if (info.download_url.empty() && !platforms.empty()) {
-        const auto& pobj = platforms.begin().value();
+      auto pick_entry = [&](const nlohmann::json& pobj) {
+        if (!pobj.is_object()) return;
         if (pobj.contains("url") && pobj["url"].is_string()) {
           info.download_url = pobj["url"].get<std::string>();
         }
         if (pobj.contains("signature") && pobj["signature"].is_string()) {
           info.signature = pobj["signature"].get<std::string>();
         }
+        if (pobj.contains("sha256") && pobj["sha256"].is_string()) {
+          info.sha256 = to_lower(pobj["sha256"].get<std::string>());
+        }
+      };
+      auto find_exact = [&](const char* exact_key) -> const nlohmann::json* {
+        for (auto it = platforms.begin(); it != platforms.end(); ++it) {
+          if (to_lower(it.key()) == exact_key) return &it.value();
+        }
+        return nullptr;
+      };
+      const nlohmann::json* chosen = find_exact("windows-x86_64-nsis");
+      if (!chosen) chosen = find_exact("windows-x86_64");
+      if (!chosen) {
+        for (auto it = platforms.begin(); it != platforms.end(); ++it) {
+          const std::string key = to_lower(it.key());
+          const bool is_win = key.find("windows") != std::string::npos;
+          const bool is_x64 = key.find("x86_64") != std::string::npos ||
+                              key.find("amd64") != std::string::npos ||
+                              key.find("x64") != std::string::npos;
+          const bool is_other_arch =
+              key.find("arm64") != std::string::npos ||
+              key.find("aarch64") != std::string::npos ||
+              key.find("i686") != std::string::npos ||
+              (key.find("x86") != std::string::npos &&
+               key.find("x86_64") == std::string::npos);
+          if (is_win && is_x64 && !is_other_arch) {
+            chosen = &it.value();
+            break;
+          }
+        }
       }
+      if (!chosen) chosen = find_exact("windows");
+      if (chosen) pick_entry(*chosen);
     }
 
     // Direct url fallback
@@ -492,7 +516,9 @@ Result<AppUpdateInfo> ClientUpdater::parse_manifest(
       info.sha256 = to_lower(j["sha256"].get<std::string>());
     }
 
-    info.has_update = is_version_newer(info.latest_version, info.current_version);
+    info.has_update =
+        is_version_newer(info.latest_version, info.current_version) &&
+        !info.download_url.empty();
     return Result<AppUpdateInfo>::ok(info);
   } catch (const std::exception& e) {
     return Result<AppUpdateInfo>::err(make_err(std::string("failed to parse manifest JSON: ") + e.what()));

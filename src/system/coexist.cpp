@@ -168,10 +168,47 @@ bool is_elevated() {
   return ok && elev.TokenIsElevated != 0;
 }
 
+std::wstring system_powershell_exe() {
+  wchar_t sysdir[MAX_PATH] = {};
+  const UINT n = ::GetSystemDirectoryW(sysdir, MAX_PATH);
+  if (n > 0 && n < MAX_PATH) {
+    return std::wstring(sysdir) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
+  }
+  return L"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+}
+
+std::wstring encode_ps_encoded_command(const std::wstring& script) {
+  static constexpr wchar_t kB64[] =
+      L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::vector<uint8_t> bytes;
+  bytes.reserve(script.size() * 2);
+  for (wchar_t ch : script) {
+    const uint16_t u = static_cast<uint16_t>(ch);
+    bytes.push_back(static_cast<uint8_t>(u & 0xFF));
+    bytes.push_back(static_cast<uint8_t>((u >> 8) & 0xFF));
+  }
+  std::wstring out;
+  out.reserve(((bytes.size() + 2) / 3) * 4);
+  for (size_t i = 0; i < bytes.size(); i += 3) {
+    const uint32_t b0 = bytes[i];
+    const uint32_t b1 = (i + 1 < bytes.size()) ? bytes[i + 1] : 0;
+    const uint32_t b2 = (i + 2 < bytes.size()) ? bytes[i + 2] : 0;
+    const uint32_t triple = (b0 << 16) | (b1 << 8) | b2;
+    out.push_back(kB64[(triple >> 18) & 0x3F]);
+    out.push_back(kB64[(triple >> 12) & 0x3F]);
+    out.push_back((i + 1 < bytes.size()) ? kB64[(triple >> 6) & 0x3F] : L'=');
+    out.push_back((i + 2 < bytes.size()) ? kB64[triple & 0x3F] : L'=');
+  }
+  return out;
+}
+
 // 同步跑一段 PowerShell，返回其标准输出（用于日志/计数）；任何失败返回空串。
+// 固定使用 System32 绝对路径 + -EncodedCommand + 可变命令行缓冲（P3-17）。
 std::string run_powershell_capture(const std::wstring& script) {
-  const std::wstring cmd =
-      L"powershell.exe -NoProfile -NonInteractive -Command \"" + script + L"\"";
+  const std::wstring exe_path = system_powershell_exe();
+  std::wstring cmd = L"\"" + exe_path +
+                     L"\" -NoProfile -NonInteractive -EncodedCommand " +
+                     encode_ps_encoded_command(script);
   SECURITY_ATTRIBUTES sa{};
   sa.nLength = sizeof(sa);
   sa.bInheritHandle = TRUE;
@@ -183,7 +220,7 @@ std::string run_powershell_capture(const std::wstring& script) {
   si.hStdOutput = hWrite;
   si.hStdError = hWrite;
   si.dwFlags |= STARTF_USESTDHANDLES;
-  const BOOL ok = ::CreateProcessW(nullptr, const_cast<wchar_t*>(cmd.c_str()),
+  const BOOL ok = ::CreateProcessW(exe_path.c_str(), cmd.data(),
                                    nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
                                    nullptr, nullptr, &si, &pi);
   if (hWrite) { ::CloseHandle(hWrite); hWrite = nullptr; }

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <exception>
 #include <filesystem>
 
@@ -14,6 +15,11 @@
 int main(int argc, char** argv) {
   // ★ 测试进程全局禁止碰触宿主 Clash Mini/Win 进程、clash_verge_service 与 Wintun 网卡
   clashwin::system::coexist::set_host_mutation_blocked(true);
+  // 若直接调用 clashwin_test.exe（未经过 scripts/run_tests.ps1），默认对齐东八区 golden 夹具（P3-18）
+  if (!std::getenv("TZ")) {
+    _putenv_s("TZ", "UTC-8");
+    _tzset();
+  }
   // 无缓冲输出：崩溃/段错误时不丢失已完成用例的进度
   setvbuf(stdout, nullptr, _IONBF, 0);
   const char* filter = argc > 1 ? argv[1] : nullptr;
@@ -29,6 +35,7 @@ int main(int argc, char** argv) {
 
   int total = 0;
   int failed_cases = 0;
+  int skipped_cases = 0;
   int case_index = 0;
   for (const auto& c : testfw::registry()) {
     if (filter && !std::strstr(c.name, filter)) continue;
@@ -43,8 +50,13 @@ int main(int argc, char** argv) {
 
     clashwin::ui::clear_input_state();
     int before = testfw::failures();
+    bool skipped = false;
     try {
       c.fn();
+    } catch (const testfw::SkipException& sk) {
+      skipped = true;
+      ++skipped_cases;
+      std::printf("[SKIP] %s (%s)\n", c.name, sk.reason ? sk.reason : "");
     } catch (const std::exception& ex) {
       ++testfw::failures();
       std::printf("  EXCEPTION in %s: %s\n", c.name, ex.what());
@@ -55,11 +67,11 @@ int main(int argc, char** argv) {
     if (testfw::failures() > before) {
       ++failed_cases;
       std::printf("[FAIL] %s\n", c.name);
-    } else {
+    } else if (!skipped) {
       std::printf("[ ok ] %s\n", c.name);
     }
   }
-  std::printf("\n%d cases, %d failed, %d assertion failures\n", total,
-              failed_cases, testfw::failures());
+  std::printf("\n%d cases, %d failed, %d skipped, %d assertion failures\n",
+              total, failed_cases, skipped_cases, testfw::failures());
   return failed_cases == 0 ? 0 : 1;
 }

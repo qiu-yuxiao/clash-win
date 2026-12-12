@@ -427,9 +427,8 @@ UT_TEST(t18_tun_patch_chain_verge_and_clash_layers) {
                 p.error().message.c_str());
     if (p.error().message.find("Validation process timed out") !=
         std::string::npos) {
-      std::printf("  SKIP: mini-mihomo -t validation timed out under machine load\n");
       _wputenv_s(L"CLASHWIN_HOME_OVERRIDE", L"");
-      return;
+      UT_SKIP("win-mihomo -t validation timed out under machine load");
     }
   }
   UT_CHECK(p.is_ok());

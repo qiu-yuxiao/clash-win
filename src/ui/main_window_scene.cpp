@@ -19,10 +19,14 @@
 #include "cmd/command_service.h"
 #include "config/config.h"
 #include "core/autostart.h"
+#include "core/core_manager.h"
+#include "core/monitor.h"
 #include "events/event_bus.h"
 #include "events/event_names.h"
 #include "events/notice.h"
 #include "mihomo/ws_manager.h"
+#include "system/guard_monitor.h"
+#include "system/sysproxy.h"
 #include "ui/i18n_text.h"  // F-D01：通知文案走 locales，不硬编码中文
 #include "ui/textfield.h"
 #include "ui/ui_postbox.h"
@@ -1195,7 +1199,12 @@ void MainWindow::build_scene() {
                 "error", tr8("layout.notices.clientUpdateFailed", {{"message", ir.error().message}}));
             return;
           }
-          // Mini 同款：立即退出（updater.rs:853 std::process::exit(0)）
+          // 拉起更新安装器后清理系统代理与内核进程，避免用户取消安装器 UAC 时断网或占锁（P1-5）
+          system::SysproxyGuard::instance().stop();
+          (void)system::Sysopt::instance().reset_sysproxy();
+          system::CoreMonitor::instance().stop();
+          (void)core::CoreManager::instance().stop();
+          Logger::instance().flush();
           std::exit(0);
         }).detach();
       };

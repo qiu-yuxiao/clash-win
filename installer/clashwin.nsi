@@ -48,7 +48,7 @@ ${UnStrStr}
 
 ; ---------- 可覆盖定义（构建脚本传入绝对路径） ----------
 !ifndef VERSION
-  !define VERSION "1.1.4"
+  !define VERSION "1.1.5"
 !endif
 !ifndef STAGEDIR
   !define STAGEDIR "stage"
@@ -658,10 +658,6 @@ Section "Install"
   SetRegView 64
   SetOutPath $INSTDIR
 
-  ; TCP autotuning 重置（← 模板 :893）
-  nsExec::Exec 'netsh int tcp res'
-  Pop $0
-
   ; BUG-363：升级/重装前先清理本方隔离看门狗伴生进程（clashwin-guard.exe /
   ;   clashwin-guard-alt.exe），防止 CheckIfAppIsRunning 终止主进程瞬间被看门狗自愈拉起。
   nsExec::Exec '$SYSDIR\taskkill.exe /F /IM clashwin-guard.exe'
@@ -721,11 +717,12 @@ Section "Install"
     Pop $0
   ${EndIf}
 
-  ; 确保启动文件夹存在（← 模板 :898-905）
-  CreateDirectory "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup"
-  DetailPrint "Ensured system startup folder exists"
+  ; 确保启动文件夹存在（← 模板 :898-905；改用 $SMSTARTUP 避免硬编码系统盘符）
+  SetShellVarContext all
+  CreateDirectory "$SMSTARTUP"
+  DetailPrint "Ensured system startup folder exists: $SMSTARTUP"
   SetShellVarContext current
-  StrCpy $0 "$SMPROGRAMS\Startup"
+  StrCpy $0 "$SMSTARTUP"
   CreateDirectory "$0"
   DetailPrint "Ensured user startup folder exists: $0"
   SetShellVarContext all

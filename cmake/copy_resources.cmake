@@ -1,5 +1,22 @@
 # 构建后把 sidecar/、resources/ 与 Clash Mini 对等运行布局同步到目标输出目录
 function(add_clashwin_copy_resources TARGET)
+  set(_required_sidecars
+    win-mihomo.exe
+    clash-verge-service.exe
+    clash-verge-service-install.exe
+    clash-verge-service-uninstall.exe
+    enableLoopback.exe
+  )
+  set(_missing_sidecars "")
+  foreach(_bin IN LISTS _required_sidecars)
+    if(NOT EXISTS "${CMAKE_SOURCE_DIR}/sidecar/${_bin}")
+      list(APPEND _missing_sidecars "${_bin}")
+    endif()
+  endforeach()
+  if(_missing_sidecars)
+    message(FATAL_ERROR "Missing sidecar binaries in sidecar/: ${_missing_sidecars}. Please follow docs/05-sidecar-内核资产.md and run scripts/verify_sidecar.ps1")
+  endif()
+
   add_custom_command(TARGET ${TARGET} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:${TARGET}>/sidecar"
     COMMAND ${CMAKE_COMMAND} -E copy_directory

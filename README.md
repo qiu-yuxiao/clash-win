@@ -142,7 +142,7 @@ Get-FileHash .\Clash.Win_<version>_x64_portable.zip -Algorithm SHA256
 | **OS** | **Windows 10 / Windows 11 (x64)** — pure Windows-native client |
 | **Runtime** | Built-in Windows Direct2D 1.1 & DirectWrite only (**no WebView2, no .NET, no VC++ Redistributable required** — statically linked `/MT`) |
 | **Privileges** | Standard user for System Proxy / Portable daily use; Administrator (UAC) required once when installing NSIS setup or enabling TUN service |
-| **Disk** | ~55 MB installed (including `win-mihomo.exe` core and bundled GeoIP/GeoSite/ruleset assets) |
+| **Disk** | ~80 MB installed (uncompressed ~77.7 MB including `win-mihomo.exe` core and bundled GeoIP/GeoSite/ruleset assets) |
 | **Network** | User-supplied subscription URL or proxy node config (the client ships zero built-in proxy servers) |
 
 ---
@@ -161,7 +161,7 @@ Get-FileHash .\Clash.Win_<version>_x64_portable.zip -Algorithm SHA256
 | **Internationalization (i18n)** | 13 languages (`840+` keys) | **1:1 all 13 languages (`zh` / `zhtw` / `en` / `jp` / `ko` / `ru` / `de` / `es` / `id` / `tr` / `fa` / `ar` / `tt`), live hot-switch** |
 | **Screen Reader (A11y)** | WebView2 DOM `aria-*` exposed to Narrator / NVDA | **1:1 Native Win32 UI Automation (`WM_GETOBJECT` / `IRawElementProvider*`) — Narrator / NVDA / JAWS support across all 13 languages with 0 MB WebView** |
 | **Data Directory** | `%APPDATA%\io.github.clash-mini.clash-mini` | `%APPDATA%\io.github.clash-win.clash-win` |
-| **Version Track** | `3.x` | Independent (`v0.1.0` → current `v1.1.4`) |
+| **Version Track** | `3.x` | Independent (`v0.1.0` → current `v1.1.5`) |
 
 ### Peaceful Coexistence & Runtime Mutual Exclusion ("Borrow & Return" / 借用与归还)
 * **Safe Dual Installation**: Clash Win and Clash Mini store configurations, subscriptions, and logs in completely separate `%APPDATA%` directories. Neither installer nor uninstaller ever deletes the other's files, shortcuts, or autostart entries.

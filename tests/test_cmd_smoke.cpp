@@ -89,9 +89,7 @@ UT_TEST(cmd_smoke_verge_port_validate_live) {
                 patched.error().code, patched.error().message.c_str());
     if (patched.error().message.find("Validation process timed out") !=
         std::string::npos) {
-      std::printf("  SKIP: mini-mihomo -t validation subprocess timed out under "
-                  "machine load; environmental, not a config regression\n");
-      return;
+      UT_SKIP("win-mihomo -t validation subprocess timed out under machine load");
     }
   }
   UT_CHECK(patched.is_ok());

@@ -124,7 +124,7 @@ UT_TEST(validate_check_copy) {
   fs::remove_all(home, ec);
 }
 
-// ---------- live：真实 mini-mihomo -t（沙箱内 spawn 被拦 → SKIP） ----------
+// ---------- live：真实 win-mihomo -t（沙箱内 spawn 被拦 → SKIP） ----------
 UT_TEST(validate_live_core_check) {
   wchar_t temp[MAX_PATH];
   GetTempPathW(MAX_PATH, temp);
@@ -136,11 +136,10 @@ UT_TEST(validate_live_core_check) {
   // 内核：测试 exe 同目录 sidecar 拷贝件（与 T05 live 一致的定位）
   wchar_t self[MAX_PATH];
   GetModuleFileNameW(nullptr, self, MAX_PATH);
-  std::wstring core = (fs::path(self).parent_path() / L"sidecar\\mini-mihomo.exe").wstring();
+  std::wstring core = (fs::path(self).parent_path() / L"sidecar\\win-mihomo.exe").wstring();
   if (!fs::exists(core)) {
-    std::printf("  SKIP: sidecar core not found\n");
     fs::remove_all(home, ec);
-    return;
+    UT_SKIP("sidecar core win-mihomo.exe not found");
   }
 
   auto write_cfg = [&](const std::wstring& path, const char* body) {
@@ -159,11 +158,8 @@ UT_TEST(validate_live_core_check) {
 
   auto vr = validate_config_file(opt, utf::utf16_to_utf8(ok_cfg));
   if (vr.is_err()) {
-    std::printf("  SKIP: spawn blocked in sandbox (%s); "
-                "run from a normal terminal for live validation\n",
-                vr.error().message.c_str());
     fs::remove_all(home, ec);
-    return;
+    UT_SKIP("spawn blocked in sandbox");
   }
   UT_CHECK(vr.value().is_valid());
 

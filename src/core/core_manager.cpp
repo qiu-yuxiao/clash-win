@@ -29,6 +29,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <thread>
 
 namespace clashwin::core {
@@ -112,11 +113,11 @@ std::wstring build_sidecar_env_block(const SidecarLaunch& s) {
 // 以文件追加 + 终止标记实现）。thread_count 传入 1/2，线程自己从共享计数认领管道。
 namespace {
 
-void log_consumer_thread(HANDLE read_end, const std::wstring& log_path,
-                         std::atomic<bool>* run_flag) {
+void log_consumer_thread(HANDLE read_end, std::wstring log_path,
+                         std::shared_ptr<std::atomic<bool>> run_flag) {
   std::string leftover;
   // 打开日志文件（共享写追加；两个线程各持句柄，OS 保证追加原子性足够）
-  while (run_flag->load()) {
+  while (run_flag && run_flag->load(std::memory_order_acquire)) {
     char buf[4096];
     DWORD got = 0;
     if (!::ReadFile(read_end, buf, sizeof(buf), &got, nullptr) || got == 0) break;
@@ -144,6 +145,7 @@ void log_consumer_thread(HANDLE read_end, const std::wstring& log_path,
       if (f.is_open()) f << leftover << "\n";
     }
   }
+  ::CloseHandle(read_end);
 }
 
 }  // namespace
@@ -473,12 +475,32 @@ CoreManager::~CoreManager() {
     alive_flag_->store(false, std::memory_order_release);
   }
   selection_ensure_epoch_.fetch_add(1, std::memory_order_acq_rel);
-  // 析构兜底：不主动杀进程（生产由退出序列负责），仅关闭句柄
-  log_run_.store(false);
-  for (auto* t : log_threads_) {
-    if (t) ::WaitForSingleObject(t, 1000);
+  // 析构兜底：不主动杀进程（生产由退出序列负责），回收日志线程并关闭子进程句柄
+  join_log_threads_locked();
+  if (child_) {
+    ::CloseHandle(child_);
+    child_ = nullptr;
   }
-  if (child_) ::CloseHandle(child_);
+}
+
+void CoreManager::join_log_threads_locked() {
+  std::shared_ptr<std::atomic<bool>> run;
+  std::vector<std::thread> threads;
+  {
+    std::lock_guard<std::mutex> lk(log_threads_mu_);
+    run = std::move(log_run_);
+    threads.swap(log_threads_);
+  }
+  if (run) {
+    run->store(false, std::memory_order_release);
+  }
+  for (auto& th : threads) {
+    if (th.joinable()) {
+      // 若子进程或其继承句柄仍未关闭管道写端，取消同步 ReadFile 阻塞确保安全 join
+      ::CancelSynchronousIo(static_cast<HANDLE>(th.native_handle()));
+      th.join();
+    }
+  }
 }
 
 CoreManager& CoreManager::instance() {
@@ -541,7 +563,12 @@ bool CoreManager::wait_for_win_cores_exit(uint32_t max_wait_ms) const {
 void CoreManager::cleanup_local_state_after_service_stop() {
   abort_pending_selection_ensure();  // BUG-414
   mode_.store(RunningMode::NotRunning, std::memory_order_release);
-  log_run_.store(false, std::memory_order_release);
+  {
+    std::lock_guard<std::mutex> lk(log_threads_mu_);
+    if (log_run_) {
+      log_run_->store(false, std::memory_order_release);
+    }
+  }
   if (lifecycle_owner_.load(std::memory_order_acquire) ==
       std::this_thread::get_id()) {
     pid_ = 0;
@@ -783,8 +810,14 @@ Result<void> CoreManager::start_sidecar_locked(const std::wstring& config_file,
   // stdout/stderr 管道（← state.rs:89-119 消费语义）
   SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
   HANDLE out_r = nullptr, out_w = nullptr, err_r = nullptr, err_w = nullptr;
-  if (!::CreatePipe(&out_r, &out_w, &sa, 0) || !::CreatePipe(&err_r, &err_w, &sa, 0)) {
+  if (!::CreatePipe(&out_r, &out_w, &sa, 0)) {
     return Result<void>::err({2303, "CreatePipe failed, gle=" + std::to_string(::GetLastError())});
+  }
+  if (!::CreatePipe(&err_r, &err_w, &sa, 0)) {
+    const DWORD gle = ::GetLastError();
+    ::CloseHandle(out_r);
+    ::CloseHandle(out_w);
+    return Result<void>::err({2303, "CreatePipe failed, gle=" + std::to_string(gle)});
   }
   // 父进程端读句柄不可继承
   ::SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
@@ -816,26 +849,24 @@ Result<void> CoreManager::start_sidecar_locked(const std::wstring& config_file,
 
   child_ = pi.hProcess;
   pid_ = pi.dwProcessId;
-  stdout_read_ = out_r;
-  stderr_read_ = err_r;
   mode_.store(RunningMode::Sidecar);
   CWLOG_INFO("Sidecar started with PID: " + std::to_string(pid_));
 
   // 日志消费线程（写 logs/sidecar/sidecar_latest.log）
+  join_log_threads_locked();
   auto log_dir = util::dirs::sidecar_log_dir();
   std::wstring log_path = log_dir + L"\\sidecar_latest.log";
-  log_run_.store(true);
-  log_threads_.clear();
-  auto spawn_thread = [&](HANDLE h) {
-    auto* th = new std::thread([h, log_path, this]() {
-      log_consumer_thread(h, log_path, &log_run_);
-      ::CloseHandle(h);
+  auto run_flag = std::make_shared<std::atomic<bool>>(true);
+  {
+    std::lock_guard<std::mutex> lk(log_threads_mu_);
+    log_run_ = run_flag;
+    log_threads_.emplace_back([out_r, log_path, run_flag]() {
+      log_consumer_thread(out_r, log_path, run_flag);
     });
-    log_threads_.push_back(reinterpret_cast<void*>(th->native_handle()));
-    th->detach();  // 句柄已留档等待，线程对象释放
-  };
-  spawn_thread(out_r);
-  spawn_thread(err_r);
+    log_threads_.emplace_back([err_r, log_path, run_flag]() {
+      log_consumer_thread(err_r, log_path, run_flag);
+    });
+  }
   return Result<void>::ok();
 }
 
@@ -1065,11 +1096,8 @@ Result<void> CoreManager::stop_sidecar_locked() {
     ::CloseHandle(h);
     pid_ = 0;
   }
-  // 日志线程随 EOF 自行退出
-  log_run_.store(false);
-  log_threads_.clear();
-  stdout_read_ = nullptr;
-  stderr_read_ = nullptr;
+  // 日志线程随 EOF 或显式停止信号安全退出并回收
+  join_log_threads_locked();
   mode_.store(RunningMode::NotRunning);
   // ← state.rs:153 kill_all 兜底（排除自身）
   std::set<uint32_t> exclude = {::GetCurrentProcessId()};

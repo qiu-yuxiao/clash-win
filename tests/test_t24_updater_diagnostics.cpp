@@ -497,6 +497,41 @@ UT_TEST(t24_client_updater_manifest_parsing) {
   auto res_no_update = ClientUpdater::parse_manifest(manifest_json, "v3.2.3");
   UT_CHECK(res_no_update.is_ok());
   UT_CHECK(!res_no_update.value().has_update);
+
+  // P2-12: 多平台混排时必须精确命中 windows-x86_64，不得被字母序在前的 darwin-x86_64 / linux-x86_64 抢占
+  const std::string multi_manifest = R"({
+    "version": "1.2.0",
+    "platforms": {
+      "darwin-x86_64": { "url": "https://dl/mac.tar.gz", "signature": "mac_sig" },
+      "linux-x86_64":  { "url": "https://dl/linux.AppImage", "signature": "lin_sig" },
+      "windows-aarch64": { "url": "https://dl/win-arm64.exe", "signature": "arm_sig" },
+      "windows-x86_64": {
+        "url": "https://github.com/qiu-yuxiao/clash-win/releases/download/v1.2.0/Clash.Win_1.2.0_x64-setup.exe",
+        "signature": "win_sig",
+        "sha256": "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
+      }
+    }
+  })";
+  auto multi_res = ClientUpdater::parse_manifest(multi_manifest, "1.1.5");
+  UT_CHECK(multi_res.is_ok());
+  UT_CHECK(multi_res.value().has_update);
+  UT_CHECK_EQ(multi_res.value().signature, "win_sig");
+  UT_CHECK_EQ(multi_res.value().download_url,
+              "https://github.com/qiu-yuxiao/clash-win/releases/download/v1.2.0/Clash.Win_1.2.0_x64-setup.exe");
+
+  // 仅含非 Windows x64 平台时不得错误回退首项（避免下错架构/系统包）
+  const std::string wrong_os_manifest = R"({
+    "version": "1.2.0",
+    "platforms": {
+      "darwin-aarch64": { "url": "https://dl/mac.dmg", "signature": "mac_sig" },
+      "linux-x86_64":   { "url": "https://dl/linux.deb", "signature": "lin_sig" },
+      "windows-arm64":  { "url": "https://dl/win-arm64.exe", "signature": "arm_sig" }
+    }
+  })";
+  auto wrong_res = ClientUpdater::parse_manifest(wrong_os_manifest, "1.1.5");
+  UT_CHECK(wrong_res.is_ok());
+  UT_CHECK(wrong_res.value().download_url.empty());
+  UT_CHECK(!wrong_res.value().has_update);
 }
 
 // Test 8b: Client Updater Download Progress Events

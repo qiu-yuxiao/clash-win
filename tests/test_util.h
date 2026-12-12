@@ -10,6 +10,10 @@ struct Case {
   void (*fn)();
 };
 
+struct SkipException {
+  const char* reason;
+};
+
 inline std::vector<Case>& registry() {
   static std::vector<Case> r;
   return r;
@@ -52,4 +56,14 @@ inline int& failures() {
       ++testfw::failures();                                   \
       std::printf("  FAIL %s:%d: %s (%s)\n", __FILE__, __LINE__, #cond, msg); \
     }                                                         \
+  } while (0)
+
+#define UT_SKIP(reason)                     \
+  do {                                      \
+    throw testfw::SkipException{(reason)};  \
+  } while (0)
+
+#define UT_SKIP_IF(cond, reason)            \
+  do {                                      \
+    if (cond) UT_SKIP(reason);              \
   } while (0)
