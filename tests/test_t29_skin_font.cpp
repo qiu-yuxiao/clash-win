@@ -51,7 +51,7 @@ UT_TEST(t29_skin_font_candidates_match_mini) {
     const auto& c = skin_font_candidates(kSkins[i]);
     UT_CHECK_MSG(!c.empty(), "候选链不得为空");
     if (c.empty()) continue;
-    UT_CHECK_MSG(c.front() == kExpected[i], kExpected[i]);
+    UT_CHECK_MSG(c.front() == kExpected[i], "skin font primary candidate mismatch");
     // 末位必须是 Windows 通用族（任何机器都至少有一个可用）
     UT_CHECK_MSG(!c.back().empty(), "回退项不得为空");
   }

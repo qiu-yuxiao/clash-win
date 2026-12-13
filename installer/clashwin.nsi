@@ -48,7 +48,7 @@ ${UnStrStr}
 
 ; ---------- 可覆盖定义（构建脚本传入绝对路径） ----------
 !ifndef VERSION
-  !define VERSION "1.1.5"
+  !define VERSION "1.1.6"
 !endif
 !ifndef STAGEDIR
   !define STAGEDIR "stage"
@@ -698,11 +698,13 @@ Section "Install"
   Sleep 500
   ; 同名内核/服务：仅杀对方（路径含 Clash Mini / clash-mini 且不在本方 $INSTDIR）。
   ; ClashWin 自身内核=win-mihomo.exe、Clash Mini 内核=mini-mihomo.exe，二者皆在名单内，
-  ; Where 过滤保证只杀异路径实例（本方 $INSTDIR 下的 win-mihomo 绝不误杀）。
-  nsExec::Exec "powershell -NoProfile -NonInteractive -Command $\"Get-Process -Name mini-mihomo,win-mihomo -ErrorAction SilentlyContinue | Where-Object { ($$_.Path -NotLike '$INSTDIR*') -and (($$_.Path -Like '*Clash Mini*') -or ($$_.Path -Like '*clash-mini*')) } | Stop-Process -Force$\""
+  ; StartsWith 过滤保证只杀异路径实例并免疫路径中的 [ ] / ' 通配字符（本方 $INSTDIR 下的 win-mihomo 绝不误杀）。
+  System::Call 'kernel32::SetEnvironmentVariableW(w "CW_INSTDIR", w "$INSTDIR")'
+  nsExec::Exec "powershell -NoProfile -NonInteractive -Command $\"$$d=$$env:CW_INSTDIR; if($$d -and -not $$d.EndsWith('\')){$$d+='\'}; Get-Process -Name mini-mihomo,win-mihomo -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and (-not $$d -or -not $$_.Path.StartsWith($$d,[StringComparison]::OrdinalIgnoreCase)) -and (($$_.Path -Like '*Clash Mini*') -or ($$_.Path -Like '*clash-mini*')) } | Stop-Process -Force$\""
   Pop $0
-  nsExec::Exec "powershell -NoProfile -NonInteractive -Command $\"Get-Process clash-verge-service -ErrorAction SilentlyContinue | Where-Object { ($$_.Path -NotLike '$INSTDIR*') -and (($$_.Path -Like '*Clash Mini*') -or ($$_.Path -Like '*clash-mini*')) } | Stop-Process -Force$\""
+  nsExec::Exec "powershell -NoProfile -NonInteractive -Command $\"$$d=$$env:CW_INSTDIR; if($$d -and -not $$d.EndsWith('\')){$$d+='\'}; Get-Process clash-verge-service -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and (-not $$d -or -not $$_.Path.StartsWith($$d,[StringComparison]::OrdinalIgnoreCase)) -and (($$_.Path -Like '*Clash Mini*') -or ($$_.Path -Like '*clash-mini*')) } | Stop-Process -Force$\""
   Pop $0
+  System::Call 'kernel32::SetEnvironmentVariableW(w "CW_INSTDIR", i 0)'
 
   ; 服务「借用与归还」（总纲 §5.2.2，2026-11-10 裁决）：服务二进制是同一个上游
   ;   组件——注册在位且 ImagePath 二进制哈希与本方一致 → 保留注册共用，不夺不删；
@@ -740,12 +742,8 @@ Section "Install"
   ; 清理历史看门狗隔离缓存目录（← Mini installer.nsi:961，已于 1.0.0 退役 guardian）
   RMDir /r "$LOCALAPPDATA\${BUNDLEID}\guard"
 
-  ; 清理历史自启动注册表值（← 模板 :912-931，品牌位替换 Clash Mini→Clash Win）
+  ; 清理历史自启动注册表值（← 模板 :912-931；保留现行 HKCU "Clash Win"，对齐 BUG-430 防覆盖升级丢失自启）
   StrCpy $R1 "Software\Microsoft\Windows\CurrentVersion\Run"
-  ReadRegStr $R2 HKCU "$R1" "Clash Win"
-  ${If} $R2 != ""
-    DeleteRegValue HKCU "$R1" "Clash Win"
-  ${EndIf}
   ReadRegStr $R2 HKLM "$R1" "Clash Win"
   ${If} $R2 != ""
     DeleteRegValue HKLM "$R1" "Clash Win"
@@ -957,8 +955,10 @@ Section "Uninstall"
   Call un.HandBackOrRemoveService
 
   ; 内核进程清理（同安装段：共存豁免，仅本目录；ClashWin 内核=win-mihomo.exe）
-  nsExec::Exec "powershell -NoProfile -NonInteractive -Command $\"Get-Process win-mihomo -ErrorAction SilentlyContinue | Where-Object Path -Like '$INSTDIR*' | Stop-Process -Force$\""
+  System::Call 'kernel32::SetEnvironmentVariableW(w "CW_INSTDIR", w "$INSTDIR")'
+  nsExec::Exec "powershell -NoProfile -NonInteractive -Command $\"$$d=$$env:CW_INSTDIR; if($$d -and -not $$d.EndsWith('\')){$$d+='\'}; Get-Process win-mihomo -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and $$d -and $$_.Path.StartsWith($$d,[StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force$\""
   Pop $0
+  System::Call 'kernel32::SetEnvironmentVariableW(w "CW_INSTDIR", i 0)'
 
   ; 清理陈旧窗口状态文件（← Mini installer.nsi:1100-1104 卸载段）：
   ;   只删两个历史连字符文件；当前状态文件 window_state.json 必须保留
@@ -1168,6 +1168,22 @@ Function un.HandBackOrRemoveService
     ${Loop}
   ${EndIf}
   SetRegView 64
+
+  ; 剥离 Uninstall 键 InstallLocation 可能带有的首尾双引号与尾随反斜杠
+  ${If} $R5 != ""
+    StrCpy $R6 $R5 1
+    ${If} $R6 == '"'
+      StrCpy $R5 $R5 "" 1
+    ${EndIf}
+    StrCpy $R6 $R5 1 -1
+    ${If} $R6 == '"'
+      StrCpy $R5 $R5 -1
+    ${EndIf}
+    StrCpy $R6 $R5 1 -1
+    ${If} $R6 == '\'
+      StrCpy $R5 $R5 -1
+    ${EndIf}
+  ${EndIf}
 
   ${If} $R5 != ""
     ${AndIf} ${FileExists} "$R5\resources\clash-verge-service.exe"

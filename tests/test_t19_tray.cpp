@@ -404,10 +404,19 @@ UT_TEST(t19_singleton_pac_port_substitution) {
   UT_CHECK(pac10808.find("127.0.0.1:10808") != std::string::npos);
   UT_CHECK(pac10808.find("%mixed-port%") == std::string::npos);
 
-  // ② 缺省无配置兜底为 7897 端口
+  // ② 缺省无配置兜底为 10801 端口（kDefaultMixed）；先清空前置用例残留配置以确保真实命中 0 兜底分支
+  config::Config::instance().verge().edit_draft(
+      [](config::IVerge& d) { d.verge_mixed_port.reset(); });
+  config::Config::instance().verge().apply();
+  config::Config::instance().clash().edit_draft([](config::IClashTemp& d) {
+    if (d.mapping().IsMap()) d.mapping().remove("mixed-port");
+  });
+  config::Config::instance().clash().apply();
   std::string pac_default = SingletonServer::generate_pac_script(0);
+  UT_CHECK(pac_default.find("127.0.0.1:10801") != std::string::npos);
   UT_CHECK(pac_default.find("%mixed-port%") == std::string::npos);
   UT_CHECK(pac_default.find("FindProxyForURL") != std::string::npos);
+  (void)config::Config::instance().init();
 }
 
 // =========================================================================

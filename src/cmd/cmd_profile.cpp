@@ -663,9 +663,6 @@ void install_cmd_profile(CommandService& svc) {
          SwitchGuard guard(switching_lock());
          const Json* index = find_arg(args, {"index"});
          if (!index || !index->is_string()) return CmdResult::err({errs::kBadArgs, "index required"});
-         const Json* auto_arg = find_arg(args, {"auto_trigger", "auto"});
-         const bool is_manual_trigger =
-             !(auto_arg && auto_arg->is_boolean() && auto_arg->get<bool>());
          auto& profiles = config::Config::instance().profiles();
          // 运行时配置合并全部 remote/local 订阅节点（get_merged_proxies），
          // 删除任一 remote/local 档案都会改变产物 → 必须重建并重载内核
@@ -734,9 +731,6 @@ void install_cmd_profile(CommandService& svc) {
       {[](const Json& args) -> CmdResult {
          const Json* index = find_arg(args, {"index"});
          if (!index || !index->is_string()) return CmdResult::err({errs::kBadArgs, "index required"});
-         const Json* auto_arg = find_arg(args, {"auto_trigger", "auto"});
-         const bool is_manual_trigger =
-             !(auto_arg && auto_arg->is_boolean() && auto_arg->get<bool>());
          auto latest = config::Config::instance().profiles().latest_arc();
          const config::PrfItem* item = latest->get_item(index->get<std::string>());
          if (!item || !item->file) return CmdResult::err({errs::kBadArgs, "the file field is null"});
@@ -755,9 +749,6 @@ void install_cmd_profile(CommandService& svc) {
       {[](const Json& args) -> CmdResult {
          const Json* index = find_arg(args, {"index"});
          if (!index || !index->is_string()) return CmdResult::err({errs::kBadArgs, "index required"});
-         const Json* auto_arg = find_arg(args, {"auto_trigger", "auto"});
-         const bool is_manual_trigger =
-             !(auto_arg && auto_arg->is_boolean() && auto_arg->get<bool>());
          auto latest = config::Config::instance().profiles().latest_arc();
          const config::PrfItem* item = latest->get_item(index->get<std::string>());
          if (!item) return CmdResult::err({errs::kBadArgs, "profile not found"});

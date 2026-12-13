@@ -353,13 +353,21 @@ Result<void> CoreUpdater::extract_core_binary(const std::wstring& archive_path,
     arch.close();
   }
 
-  // For Deflate ZIP or GZ, unpack using C:\Windows\System32\tar.exe
+  // For Deflate ZIP or GZ, unpack using <System32>\tar.exe
   std::filesystem::path temp_extract_dir = target_path.parent_path() / L".extract_tmp";
   std::error_code ec;
   std::filesystem::remove_all(temp_extract_dir, ec);
   std::filesystem::create_directories(temp_extract_dir, ec);
 
-  std::wstring cmd = L"\"C:\\Windows\\System32\\tar.exe\" -xf \"" +
+  std::wstring tar_exe = L"C:\\Windows\\System32\\tar.exe";
+  {
+    wchar_t sysdir[MAX_PATH] = {};
+    const UINT n = ::GetSystemDirectoryW(sysdir, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+      tar_exe = std::wstring(sysdir) + L"\\tar.exe";
+    }
+  }
+  std::wstring cmd = L"\"" + tar_exe + L"\" -xf \"" +
                      archive_path + L"\" -C \"" + temp_extract_dir.wstring() + L"\"";
 
   STARTUPINFOW si{};
@@ -371,14 +379,22 @@ Result<void> CoreUpdater::extract_core_binary(const std::wstring& archive_path,
   std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
   cmd_buf.push_back(L'\0');
 
-  BOOL cp = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, FALSE,
+  BOOL cp = CreateProcessW(tar_exe.c_str(), cmd_buf.data(), nullptr, nullptr, FALSE,
                            CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
   if (!cp) {
     std::filesystem::remove_all(temp_extract_dir, ec);
     return Result<void>::err(make_err("failed to launch tar.exe for extraction"));
   }
 
-  WaitForSingleObject(pi.hProcess, 10000);
+  const DWORD wait_rc = WaitForSingleObject(pi.hProcess, 30000);
+  if (wait_rc == WAIT_TIMEOUT) {
+    ::TerminateProcess(pi.hProcess, 1);
+    WaitForSingleObject(pi.hProcess, 2000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    std::filesystem::remove_all(temp_extract_dir, ec);
+    return Result<void>::err(make_err("tar.exe extraction timed out after 30s"));
+  }
   DWORD exit_code = 1;
   GetExitCodeProcess(pi.hProcess, &exit_code);
   CloseHandle(pi.hProcess);
@@ -419,14 +435,16 @@ Result<void> CoreUpdater::extract_core_binary(const std::wstring& archive_path,
   }
 
   // Stage to target.staging first, remove temp dir, then flush + PE validate + atomic replace
+  std::error_code copy_ec;
   std::filesystem::copy_file(found_exe, staging_path,
-                             std::filesystem::copy_options::overwrite_existing, ec);
-  std::filesystem::remove_all(temp_extract_dir, ec);
+                             std::filesystem::copy_options::overwrite_existing, copy_ec);
+  std::error_code rm_tmp_ec;
+  std::filesystem::remove_all(temp_extract_dir, rm_tmp_ec);
 
-  if (ec) {
+  if (copy_ec) {
     std::error_code rm_ec;
     std::filesystem::remove(staging_path, rm_ec);
-    return Result<void>::err(make_err("failed to copy extracted binary to staging: " + ec.message()));
+    return Result<void>::err(make_err("failed to copy extracted binary to staging: " + copy_ec.message()));
   }
 
   return flush_and_commit_staging(staging_path, target_exe_path);

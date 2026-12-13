@@ -106,6 +106,11 @@ void SingletonServer::accept_loop() {
 
 void SingletonServer::handle_connection(uintptr_t client_sock) {
   SOCKET c = static_cast<SOCKET>(client_sock);
+  DWORD timeout_ms = 2000;
+  setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout_ms),
+             sizeof(timeout_ms));
+  setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout_ms),
+             sizeof(timeout_ms));
   char buf[4096];
   int received = recv(c, buf, sizeof(buf) - 1, 0);
   if (received > 0) {
@@ -209,7 +214,7 @@ std::string SingletonServer::generate_pac_script(uint16_t port_override) {
       }
     }
   }
-  if (port == 0) port = 7897;
+  if (port == 0) port = config::consts::kDefaultMixed;
 
   std::string pac;
   auto verge = config::Config::instance().verge().latest_arc();

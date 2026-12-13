@@ -8,6 +8,14 @@ Format reference: `Changelog.md` in the Clash Mini repository (newest first, `##
 
 ---
 
+## v1.1.6 (2026-12-13)
+
+### Self-Audit Reliability & Installer Fixes
+- **Named-Pipe Overlapped I/O Completion Wait**: Called `GetOverlappedResult(..., TRUE)` immediately after `CancelIoEx(h, &ov)` in `pipe_http.cpp` (`timed_read`/`timed_write`) and `pipe_ws.cpp` (`ws_read`/`ws_write`) so kernel IRP completion finishes before stack `OVERLAPPED` and I/O buffers leave scope.
+- **NSIS Autostart Preservation & Service Hand-Back Fixes**: Preserved the current `HKCU\...\Run\Clash Win` autostart entry during in-place upgrades (`BUG-430` parity), stripped surrounding quotes and trailing backslashes from `Clash Mini`'s `InstallLocation` in `un.HandBackOrRemoveService` so service hand-back works reliably, and replaced wildcard `-Like '$INSTDIR*'` process path checks with exact prefix matching via `CW_INSTDIR` to avoid `[`/`'` character mismatches.
+- **Singleton Server Hardening & PAC Port Alignment**: Aligned default PAC fallback port in `SingletonServer::generate_pac_script` to `config::consts::kDefaultMixed` (`10801`, replacing legacy `7897`) and added `2000ms` `SO_RCVTIMEO`/`SO_SNDTIMEO` timeouts on accepted local sockets.
+- **CoreUpdater, Updater Exit & Release Script Fixes**: Resolved `tar.exe` via `GetSystemDirectoryW` with a `30s` timeout/`TerminateProcess` guard and separated `copy_file` error checking in `core_updater.cpp`; switched background client-update exit in `main_window_scene.cpp` to `::ExitProcess(0)` after cleanup; fixed missing parentheses on `-split` in `scripts/release.ps1` SHA-256 verification and asserted at least 2 verified release assets; cleared remaining `/W4` warnings in `cmd_profile.cpp`/`test_t29_skin_font.cpp`.
+
 ## v1.1.5 (2026-12-12)
 
 ### Reliability, Security & Installer Fixes

@@ -61,8 +61,14 @@ IoResult timed_read(HANDLE h, void* dst, DWORD want, DWORD* got, DWORD timeout_m
         result = IoResult::kOk;
       }
     } else {
-      CancelIoEx(h, &ov);  // 超时：取消未决 I/O，管道仍可用，上层可继续等待
-      result = IoResult::kTimeout;
+      CancelIoEx(h, &ov);  // 超时：取消未决 I/O 后必须等内核完成 IRP 释放栈上 OVERLAPPED/dst
+      DWORD canceled_bytes = 0;
+      if (GetOverlappedResult(h, &ov, &canceled_bytes, TRUE)) {
+        *got = canceled_bytes;
+        result = IoResult::kOk;
+      } else {
+        result = IoResult::kTimeout;
+      }
     }
   }
   CloseHandle(ov.hEvent);
@@ -87,7 +93,13 @@ IoResult timed_write(HANDLE h, const void* src, DWORD want, DWORD* written, DWOR
       }
     } else {
       CancelIoEx(h, &ov);
-      result = IoResult::kTimeout;
+      DWORD canceled_bytes = 0;
+      if (GetOverlappedResult(h, &ov, &canceled_bytes, TRUE)) {
+        *written = canceled_bytes;
+        result = IoResult::kOk;
+      } else {
+        result = IoResult::kTimeout;
+      }
     }
   }
   CloseHandle(ov.hEvent);

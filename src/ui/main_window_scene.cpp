@@ -1205,7 +1205,7 @@ void MainWindow::build_scene() {
           system::CoreMonitor::instance().stop();
           (void)core::CoreManager::instance().stop();
           Logger::instance().flush();
-          std::exit(0);
+          ::ExitProcess(0);
         }).detach();
       };
     }

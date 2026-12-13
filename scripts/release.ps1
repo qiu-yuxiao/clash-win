@@ -132,7 +132,8 @@ function Watch-And-VerifyRelease([string]$ver, [string]$expectedSha = '') {
   if (-not (Test-Path -LiteralPath $sumsPath)) {
     throw "下载产物缺少 dist\SHA256SUMS.txt"
   }
-  $sumLines = @(Read-Utf8NoBom $sumsPath -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 })
+  $sumLines = @((Read-Utf8NoBom $sumsPath) -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 })
+  $verifiedCount = 0
   foreach ($line in $sumLines) {
     if ($line -match '^([0-9a-fA-F]{64})\s+(.+)$') {
       $expectedHash = $Matches[1].ToLowerInvariant()
@@ -146,7 +147,11 @@ function Watch-And-VerifyRelease([string]$ver, [string]$expectedSha = '') {
         throw "产物哈希不匹配 ($fileName): expected=$expectedHash actual=$actualHash"
       }
       Write-Host ("  [HASH OK] $fileName  $actualHash") -ForegroundColor Green
+      $verifiedCount++
     }
+  }
+  if ($verifiedCount -lt 2) {
+    throw "SHA256SUMS.txt 有效校验条数不足（verified=$verifiedCount，期望 >=2）"
   }
 
   $dlManifest = Join-Path $distDir 'app-update.json'

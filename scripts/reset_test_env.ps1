@@ -3,7 +3,7 @@
 #
 # 用途：把本机的 Clash Win 运行态恢复到「干净首装」等价状态，避免开发期残留
 #       污染用户测试。会做四件事：
-#         1) 停止所有 clashwin.exe / 本应用内核进程（win-mihomo 仅限本产品目录）
+#         1) 停止所有 clash-win.exe / 本应用内核进程（win-mihomo 仅限本产品目录）
 #         2) 关闭系统代理并广播刷新（防止退出异常时遗留代理黑洞）
 #         3) 备份并移走配置目录 %APPDATA%\io.github.clash-win.clash-win
 #         4) 校验：配置目录已不存在、系统代理已关、进程已清空
@@ -89,7 +89,7 @@ if (Test-Path $configDir) {
 }
 
 # ---------- 3b) 便携模式（.config\PORTABLE 标记）同样要清 ----------
-# 【踩坑】开发期跑 build\bin\Release\clashwin.exe 时配置落在
+# 【踩坑】开发期跑 build\bin\Release\clash-win.exe 时配置落在
 #   <exe目录>\.config\io.github.clash-win.clash-win，里面残留过真实订阅
 #   → 首装引导不弹、节点列表非空、「什么都没做就有节点代理」。
 #   只清 %APPDATA% 不看便携目录 = 假干净。

@@ -145,10 +145,18 @@ WsIo ws_read(HANDLE h, HANDLE stop_event, void* dst, DWORD want, DWORD* got, DWO
       }
     } else if (w == WAIT_OBJECT_0 + 1) {
       CancelIoEx(h, &ov);
+      DWORD ignored = 0;
+      (void)GetOverlappedResult(h, &ov, &ignored, TRUE);
       result = WsIo::kStopped;
     } else {
-      CancelIoEx(h, &ov);  // 等待超时：取消后可重试（帧间隔可能 > timeout_ms）
-      result = WsIo::kTimeout;
+      CancelIoEx(h, &ov);  // 等待超时：取消后等待内核完成，避免释放栈上 ov/dst 引发 UAF
+      DWORD n = 0;
+      if (GetOverlappedResult(h, &ov, &n, TRUE)) {
+        *got = n;
+        result = WsIo::kOk;
+      } else {
+        result = WsIo::kTimeout;
+      }
     }
   }
   CloseHandle(ov.hEvent);
@@ -173,7 +181,13 @@ WsIo ws_write(HANDLE h, const void* src, DWORD want, DWORD* written, DWORD timeo
       }
     } else {
       CancelIoEx(h, &ov);
-      result = WsIo::kTimeout;
+      DWORD n = 0;
+      if (GetOverlappedResult(h, &ov, &n, TRUE)) {
+        *written = n;
+        result = WsIo::kOk;
+      } else {
+        result = WsIo::kTimeout;
+      }
     }
   }
   CloseHandle(ov.hEvent);
