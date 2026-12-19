@@ -204,7 +204,7 @@ jobs:
 
       - name: Build Release
         shell: pwsh
-        run: cmake --build build --config Release
+        run: cmake --build build --config Release --parallel
 
       - name: Full regression (shared isolated runner)
         shell: pwsh
@@ -286,7 +286,7 @@ jobs:
             dist/SHA256SUMS.txt
             dist/SIGNATURE_STATUS.txt
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3
 
   # ========== 3. 发布 GitHub Release + 生成签名更新清单并双端同步 ==========
   publish:
